@@ -1,4 +1,4 @@
-# Copyright 2020-2025 Gentoo Authors
+# Copyright 2020-2026 Gentoo Authors
 # Distributed under the terms of the GNU General Public License v2
 
 EAPI=8
@@ -15,73 +15,50 @@ inherit kernel-build rust toolchain-funcs verify-sig
 
 BASE_P=linux-${PV%.*}
 PATCH_PV=${PV%_p*}
-PATCHSET=linux-gentoo-patches-6.18.4
+PATCHSET=linux-gentoo-patches-${PATCH_PV}
 # https://koji.fedoraproject.org/koji/packageinfo?packageID=8
-# forked to https://github.com/projg2/fedora-kernel-config-for-gentoo
-CONFIG_VER=6.18.3-gentoo
-GENTOO_CONFIG_VER=g18
-SHA256SUM_DATE=20260112
+# forked to git.gentoo.org:fork/fedora/kernel
+CONFIG_VER=7.1.4-gentoo
+GENTOO_CONFIG_P=gentoo-kernel-config-g19
+SHA256SUM_DATE=20260803
+# Debian kconfig commit from:
+# https://salsa.debian.org/kernel-team/linux/-/tree/debian/latest/debian/
+DEBIAN_COMMIT=2cba742ab58c8ee8ca715d02c0bdbf61ecbed1cc
 
-# asahi specific tag and version parsing
-ASAHI_TAGV=${PV#*_p}
-ASAHI_TAG="asahi-${PATCH_PV}-${ASAHI_TAGV}"
-# BASE_ASAHI_TAG is the first used TAG of specific release, i.e. usually
-# the first tag of a linux 6.x or linux stable 6.x.y release
-#BASE_ASAHI_TAG="asahi-${MY_BASE}-3"
-BASE_ASAHI_TAG="${ASAHI_TAG}"
+# the AsahiLinux/linux commit this snapshot is pinned to, taken from the
+# fairydust branch; its Makefile version must match PATCH_PV exactly
+# fairydust 20260806
+ASAHI_TAG=eb8089bbc11872c50fcf5138ff069d51b4ae996f
 
-DESCRIPTION="Linux kernel built with Asahi and Gentoo patches"
+DESCRIPTION="Linux kernel built from the Asahi fairydust branch with Gentoo patches"
 HOMEPAGE="
 	https://asahilinux.org
 	https://wiki.gentoo.org/wiki/Project:Distribution_Kernel
 	https://www.kernel.org/
 "
-
 SRC_URI+="
 	https://cdn.kernel.org/pub/linux/kernel/v$(ver_cut 1).x/${BASE_P}.tar.xz
 	https://cdn.kernel.org/pub/linux/kernel/v$(ver_cut 1).x/patch-${PATCH_PV}.xz
-	https://dev.gentoo.org/~mgorny/dist/linux/${PATCHSET}.tar.xz
-	https://github.com/projg2/gentoo-kernel-config/archive/${GENTOO_CONFIG_VER}.tar.gz
-		-> gentoo-kernel-config-${GENTOO_CONFIG_VER}.tar.gz
-	https://github.com/AsahiLinux/linux/compare/v${PATCH_PV}...${BASE_ASAHI_TAG}.diff
-		-> linux-${BASE_ASAHI_TAG}.diff
+	https://distfiles.gentoo.org/pub/proj/dist-kernel/patchsets/$(ver_cut 1-2)/${PATCHSET}.tar.xz
+	https://gitweb.gentoo.org/proj/dist-kernel/gentoo-kernel-config.git/snapshot/${GENTOO_CONFIG_P}.tar.bz2
+	https://gitweb.gentoo.org/fork/fedora/kernel.git/snapshot/kernel-${CONFIG_VER}.tar.bz2
+	https://salsa.debian.org/kernel-team/linux/-/archive/${DEBIAN_COMMIT}/linux-${DEBIAN_COMMIT}.tar.bz2
+	https://github.com/AsahiLinux/linux/compare/v${PATCH_PV}...${ASAHI_TAG}.diff
+		-> linux-${ASAHI_TAG}.diff
 	verify-sig? (
 		https://cdn.kernel.org/pub/linux/kernel/v$(ver_cut 1).x/sha256sums.asc
 			-> linux-$(ver_cut 1).x-sha256sums-${SHA256SUM_DATE}.asc
 	)
-	amd64? (
-		https://raw.githubusercontent.com/projg2/fedora-kernel-config-for-gentoo/${CONFIG_VER}/kernel-x86_64-fedora.config
-			-> kernel-x86_64-fedora.config.${CONFIG_VER}
-	)
-	arm64? (
-		https://raw.githubusercontent.com/projg2/fedora-kernel-config-for-gentoo/${CONFIG_VER}/kernel-aarch64-fedora.config
-			-> kernel-aarch64-fedora.config.${CONFIG_VER}
-	)
-	ppc64? (
-		https://raw.githubusercontent.com/projg2/fedora-kernel-config-for-gentoo/${CONFIG_VER}/kernel-ppc64le-fedora.config
-			-> kernel-ppc64le-fedora.config.${CONFIG_VER}
-	)
-	riscv? (
-		https://raw.githubusercontent.com/projg2/fedora-kernel-config-for-gentoo/${CONFIG_VER}/kernel-riscv64-fedora.config
-			-> kernel-riscv64-fedora.config.${CONFIG_VER}
-	)
-	x86? (
-		https://raw.githubusercontent.com/projg2/fedora-kernel-config-for-gentoo/${CONFIG_VER}/kernel-i686-fedora.config
-			-> kernel-i686-fedora.config.${CONFIG_VER}
-	)
 "
 S=${WORKDIR}/${BASE_P}
 
-LICENSE="GPL-2"
-SLOT="asahi-${PV}"
+# SLOT is ${PV}, set by kernel-install.eclass
+
 KEYWORDS="~arm64"
-IUSE="debug experimental hardened"
-# mask untested USE flags
+IUSE="debug hardened"
 REQUIRED_USE="
-	arm64? ( !experimental !secureboot )
-	arm? ( savedconfig )
 	hppa? ( savedconfig )
-	sparc? ( savedconfig )
+	mips? ( savedconfig )
 "
 
 # Rust is non-negotiable for the dist kernel
@@ -95,8 +72,12 @@ BDEPEND="
 	debug? ( dev-util/pahole )
 	verify-sig? ( >=sec-keys/openpgp-keys-kernel-20250702 )
 "
+# This kernel belongs to the asahi dist-kernel world, so pin the virtual to
+# the :asahi slot -- the same one m1n1 and asahi-audio depend on.  Without the
+# slot (as in the overlay ebuild) portage may satisfy this from ::gentoo's
+# slot-0 virtual instead and start pulling in sys-kernel/gentoo-kernel.
 PDEPEND="
-	>=virtual/dist-kernel-${PATCH_PV}
+	>=virtual/dist-kernel-${PATCH_PV}:asahi
 "
 
 QA_FLAGS_IGNORED="
@@ -122,18 +103,11 @@ src_unpack() {
 src_prepare() {
 	local patch
 	eapply "${WORKDIR}/patch-${PATCH_PV}"
-	for patch in "${WORKDIR}/${PATCHSET}"/*.patch; do
-		eapply "${patch}"
-		# non-experimental patches always finish with Gentoo Kconfig
-		# when ! use experimental, stop applying after it
-		if [[ ${patch} == *Add-Gentoo-Linux-support-config-settings* ]] &&
-			! use experimental
-		then
-			break
-		fi
-	done
+	eapply "${WORKDIR}/${PATCHSET}"
 
-	eapply "${DISTDIR}/linux-${BASE_ASAHI_TAG}.diff"
+	eapply "${DISTDIR}/linux-${ASAHI_TAG}.diff"
+
+	eapply "${FILESDIR}/${PN}-7.0-config-gentoo-Drop-RANDSTRUCT-from-GENTOO_KERNEL_SEL.patch"
 
 	default
 
@@ -145,41 +119,78 @@ src_prepare() {
 
 	# prepare the default config
 	case ${ARCH} in
-		arm | hppa | loong | sparc)
+		hppa | mips)
 			> .config || die
 		;;
+		alpha)
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/alpha/config" \
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/alpha/config.alpha-smp"
+			)
+			;;
 		amd64)
-			cp "${DISTDIR}/kernel-x86_64-fedora.config.${CONFIG_VER}" .config || die
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-x86_64-fedora.config" .config || die
+			;;
+		arm)
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/armhf/config" \
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/armhf/config.armmp-lpae"
+			)
 			;;
 		arm64)
-			cp "${DISTDIR}/kernel-aarch64-fedora.config.${CONFIG_VER}" .config || die
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-aarch64-fedora.config" .config || die
 			biendian=true
 			;;
+		loong)
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/loong64/config"
+			)
+			;;
+		m68k)
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/m68k/config"
+			)
+			;;
 		ppc)
-			# assume powermac/powerbook defconfig
-			# we still package.use.force savedconfig
-			cp "${WORKDIR}/${BASE_P}/arch/powerpc/configs/pmac32_defconfig" .config || die
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/powerpc/config.powerpc"
+			)
 			;;
 		ppc64)
-			cp "${DISTDIR}/kernel-ppc64le-fedora.config.${CONFIG_VER}" .config || die
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-ppc64le-fedora.config" .config || die
 			biendian=true
 			;;
 		riscv)
-			cp "${DISTDIR}/kernel-riscv64-fedora.config.${CONFIG_VER}" .config || die
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-riscv64-fedora.config" .config || die
+			;;
+		s390)
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-s390x-fedora.config" .config || die
+			;;
+		sparc)
+			cp "${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/config" .config || die
+			merge_configs+=(
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/sparc64/config.sparc64" \
+				"${WORKDIR}/linux-${DEBIAN_COMMIT}/debian/config/sparc64/config.sparc64-smp"
+			)
 			;;
 		x86)
-			cp "${DISTDIR}/kernel-i686-fedora.config.${CONFIG_VER}" .config || die
+			cp "${WORKDIR}/kernel-${CONFIG_VER}/kernel-i686-fedora.config" .config || die
 			;;
 		*)
 			die "Unsupported arch ${ARCH}"
 			;;
 	esac
 
-	# use CONFIG_LOCALVERSION to provide "asahi" and "dist" annotations.
-	local myversion="-asahi-dist"
+	# use CONFIG_LOCALVERSION to provide the "fairydust" annotation.
+	local myversion="-fairydust"
 	use hardened && myversion+="-hardened"
 	echo "CONFIG_LOCALVERSION=\"${myversion}\"" > "${T}"/version.config || die
-	local dist_conf_path="${WORKDIR}/gentoo-kernel-config-${GENTOO_CONFIG_VER}"
+	local dist_conf_path="${WORKDIR}/${GENTOO_CONFIG_P}"
 
 	local merge_configs=(
 		"${T}"/version.config
@@ -212,7 +223,7 @@ src_prepare() {
 
 	# deselect all non APPLE arm64 ARCHs
 	merge_configs+=(
-		"${FILESDIR}"/linux-6.18_arm64_deselect_non_apple_arch.config
+		"${FILESDIR}"/linux-6.19_arm64_deselect_non_apple_arch.config
 	)
 	# adjust base config for Apple silicon systems
 	merge_configs+=(
@@ -233,7 +244,7 @@ src_prepare() {
 }
 
 src_install() {
-	# call kernel-build's scr_install
+	# call kernel-build's src_install
 	kernel-build_src_install
 
 	# symlink installed *.dtbs back into kernel "source" directory
