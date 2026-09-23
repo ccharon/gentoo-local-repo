@@ -7,7 +7,7 @@ inherit cmake xdg
 
 DESCRIPTION="OpenXcom Extended fork with newer engine and modding features"
 HOMEPAGE="https://github.com/MeridianOXC/OpenXcom https://openxcom.org/"
-COMMIT="cd8b86f7d3c107bacb2d756a6570ea55c6140c72"
+COMMIT="441cae1b071d249d40a223858cb6bd07fd5d791b"
 SRC_URI="https://github.com/MeridianOXC/OpenXcom/archive/${COMMIT}.tar.gz -> ${P}.tar.gz"
 
 LICENSE="GPL-3+ CC-BY-SA-4.0 MIT"
@@ -16,7 +16,7 @@ KEYWORDS="~amd64 ~arm64 ~x86"
 IUSE="doc"
 
 PATCHES=(
-    "${FILESDIR}/${PN}-8.6.6-cmake-4.2-compat.patch"
+    "${FILESDIR}/${PN}-8.7.1-cmake-4.2-compat.patch"
 )
 
 RDEPEND="
